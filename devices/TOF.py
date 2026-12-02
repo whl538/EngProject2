@@ -3,13 +3,15 @@ import sys
 sys.path.append('../lib')
 
 from machine import I2C
+from Mx import TCA9548A
 from vl53l4cd import VL53L4CD
 
+
 class TOF():
-    def __init__(self, scl_pin=None, sda_pin=None,
+    def __init__(self, mux: TCA9548A, channel,
                  timing=50, inter=0):
         """
-        Initialises the TOF with the given scl and sda pins.
+        Initialises the TOF on the given multiplexer channel.
 
         Optional parameters for timing budget (must be between 10ms and 200ms -
         lower is faster but more noisy) (defaults to 50ms), and inter-measurement period,
@@ -18,8 +20,18 @@ class TOF():
 
         Raises a ValueError if these parameters are given but are not within range.
         """
-        self.i2c = I2C(0, scl=scl_pin, sda=sda_pin)
-        self.tof = VL53L4CD(i2c)
+        self.mux = mux
+        self.channel = channel
+        self.tof = None
+        
+        self.mux.select_channel(channel)
+        self._init_tof(timing, inter)
+        
+    def _init_tof(self, timing=50, inter=0):
+        """
+        Helper function to handle i2c operations when initialising a TOF sensor.
+        """
+        self.tof = VL53L4CD(self.mux.get_i2c())
         
         if (timing < 10) or (timing > 200):
             raise ValueError(f"Timing is set to {timing}. Please ensure it is between 10ms and 200ms!")
@@ -37,6 +49,7 @@ class TOF():
         """
         Gets TOF sensor reading in mm
         """
+        self.mux.select_channel(self.channel)
         distance = self.tof.get_distance()
         distance *= 10
         

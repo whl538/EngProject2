@@ -6,28 +6,42 @@ sys.path.append('../lib')
 
 from machine import I2C
 from icm20948 import ICM20948
+from Mx import TCA9548A
 
 class IMU():
-    def __init__(self, scl_pin=None, sda_pin=None,
-                 deadzone=2.0):
+    def __init__(self, mux: TCA9548A, channel, deadzone=2.0):
         """
-        Initialises the IMU with the given scl and sda pins.
+        Initialises the TOF on the given multiplexer channel.
         
-        Optional parameter for deadzone (defaults to 2.0 deg).
+        Optional parameter for a deadzone (defaults to 2.0).
         """
-        # Initialise the IMU
-        self.i2c = I2C(0, scl=scl_pin, sda=sda_pin)
-        self.icm = ICM20948(self.i2c)
+        self.mux = mux
+        self.channel = channel
+        self.icm = None
+        
+        self.heading_offset = 0.0
+        
+        self.mux.select_channel(channel)
+        self._init_imu()
         
         self.deadzone = deadzone
         
         # --- Measured Parameters ---
         self.previous_heading = 0.0
+    
+    def _init_imu(self):
+        """
+        Helper function to handle i2c operations when initialising an IMU.
+        """
+        # Initialise the IMU
+        self.icm = ICM20948(self.mux.get_i2c())
         
     def calibrate(self):
         """
         Calibrates the Gyroscope, Accelerometer, and Magnetometer.
         """
+        self.mux.select_channel(self.channel)
+        
         self.icm.gyro_cal()
         self.icm.acc_cal()
         self.icm.mag_cal()
@@ -38,6 +52,8 @@ class IMU():
         
         Returns ax, ay, az, mx, my, mz.
         """
+        self.mux.select_channel(self.channel)
+        
         ax, ay, az = self.icm.acc
         mx, my, mz = self.icm.mag
         

@@ -44,7 +44,6 @@ class Drive():
         self.pid_left = None
         self.pid_right = None
         
-        
     def init_pid(self, kp, ki, kd):
         """
         Initialises PID control with the given constants.
@@ -61,6 +60,12 @@ class Drive():
         self.pid_right = None
         
     # --- Utilities ---
+    def get_wheel_diameter(self):
+        """
+        Returns the wheel diameter in mm.
+        """
+        return self.wheel_diameter
+    
     def ticks_to_mm(self, ticks):
         """
         Converts encoder ticks to mm.
@@ -86,24 +91,42 @@ class Drive():
         """
         self.left_motor.tare_encoder()
         self.right_motor.tare_encoder()
+        
+    def read_encoders(self):
+        """
+        Reads both motor encoders.
+        """
+        return (self.left_motor.get_position(), self.right_motor.get_position())
+    
+    def read_imu(self):
+        """
+        Reads the value of the IMU.
+        """
+        return self.imu.get_tared_heading()
+    
+    def read_tofs(self):
+        """
+        Reads the value of the IMU.
+        """
+        return (self.tof_left.get_reading(), self.tof_centre.get_reading(), self.tof_right.get_reading())
     
     # --- Movement (Open-Loop) ---
     def drive(self, l_speed, r_speed):
         """
-        Drives the robot using open-loop speed control.
+        Drives the robot using closed-loop speed control.
         """
-        self.left_motor.speed(l_speed)
-        self.right_motor.speed(r_speed)
+        self.pid_left.set_speed(l_speed)
+        self.pid_right.set_speed(r_speed)
     
     def straight(self, speed):
         """
-        Drives the robot in a straight line using open-loop speed control.
+        Drives the robot in a straight line using closed-loop speed control.
         """
         self.drive(speed, speed)
     
     def turn(self, speed):
         """
-        Turns the robot on-the-spot using open-loop speed control (a positive speed is a right turn).
+        Turns the robot on-the-spot using closed-loop speed control (a positive speed is a right turn).
         """
         self.drive(speed, -speed)
     
@@ -114,9 +137,9 @@ class Drive():
         self.drive(0, 0)
         
     # --- Movement (Closed-Loop) ---
-    def pid_drive_straight(self, target):
+    def pid_drive_to_target(self, target):
         """
-        Drives in a straight line to a target point. Takes the target in mm.
+        Drives in a straight line to a target point. Takes the target in encoder ticks.
         """
         while (self.left_motor.get_speed() != 0) or (self.right_motor.get_speed() != 0):
             self.pid_left.set_target(target)
