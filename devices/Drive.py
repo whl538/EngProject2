@@ -43,6 +43,10 @@ class Drive():
         (self.kp_turn, self.ki_turn, self.kd_turn) = (1.0, 0.0, 0.0)
         (self.kp_tof, self.ki_tof, self.kd_tof) = (1.0, 0.0, 0.0)
         
+        # Store integral and prev_error for tof movement. Allows function to be non-blocking.
+        self.integral_tof = 0
+        self.prev_error_tof = 0
+        
         self.pid_left = None
         self.pid_right = None
         
@@ -240,20 +244,20 @@ class Drive():
         Uses PID control to stop the robot hitting the wall. Also takes a max speed to travel when
         wall is outside of tof's max range.
         """
-        integral = 0
-        prev_error = self.tof_centre.get_reading()
+        if self.prev_error_tof == 0:
+            self.prev_error_tof = self.tof_centre.get_reading()
         
         while self.tof_centre.get_reading() > threshold:
             error = self.tof_centre.get_reading() - threshold
-            derivative = error - prev_error
-            prev_error = error
+            derivative = error - self.prev_error_tof
+            self.prev_error_tof = error
             
             if abs(error) > 25 or error == 0:
-                integral = 0
+                self.integral_tof = 0
             else:
-                integral += error
+                self.integral_tof += error
             
-            pid_speed = error * self.kp_tof + integral * self.ki_tof + derivative * self.kd_tof
+            pid_speed = error * self.kp_tof + self.integral_tof * self.ki_tof + derivative * self.kd_tof
             pid_adjusted_speed = self.left_motor.convert(pid_speed, 0, 200, 0, 1000)  # Convert pid speed to same scale as max speed
             output_speed = min(pid_adjusted_speed, max_speed)
             
