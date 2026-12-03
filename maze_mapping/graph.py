@@ -39,8 +39,10 @@ class Graph():
         """
         if node1 not in self.graph:
             self.graph[node1] = {}
+        if node2 not in self.graph:
+            self.graph[node2] = {}
         self.graph[node1][node2] = (weight, angle)
-        self.graph[node2][node1] = (weight, 360 - angle)
+        self.graph[node2][node1] = (weight, (360 - angle) % 360)
         
     def get_shortest_distance(self, source):
         """
@@ -66,7 +68,7 @@ class Graph():
             
             for neighbour, (weight, _) in self.graph[current_node].items():
                 # Calculate the distance from current_node to its neighbour
-                neighbour distance = current_distance + weight
+                neighbour_distance = current_distance + weight
                 if neighbour_distance < distances[neighbour]:
                     distances[neighbour] = neighbour_distance
                     heappush(pq, (neighbour_distance, neighbour))
@@ -84,7 +86,7 @@ class Graph():
         Gets the shortest path from source to target.
         """
         # Generate the predecessors dict
-        _, predecessors = self.get_shortest_distances(source)
+        _, predecessors = self.get_shortest_distance(source)
         
         path = []
         current_node = target
