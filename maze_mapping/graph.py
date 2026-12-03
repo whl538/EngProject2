@@ -44,7 +44,7 @@ class Graph():
         self.graph[node1][node2] = (weight, angle)
         self.graph[node2][node1] = (weight, (360 - angle) % 360)
         
-    def get_shortest_distance(self, source):
+    def get_shortest_distances(self, source):
         """
         Gets the shortest distances from the source node to all other nodes.
         """
@@ -86,7 +86,7 @@ class Graph():
         Gets the shortest path from source to target.
         """
         # Generate the predecessors dict
-        _, predecessors = self.get_shortest_distance(source)
+        _, predecessors = self.get_shortest_distances(source)
         
         path = []
         current_node = target
