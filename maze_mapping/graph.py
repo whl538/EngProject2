@@ -125,7 +125,7 @@ class Graph():
             
     def write_path_json(self, file_path, source, target):
         """
-        Writes information (nodes, distances, and angles) about the last saved path to a json.
+        Writes information (nodes, distances, and angles) about the desired path to a json.
         """
         shortest_path_dict = self.get_shortest_path(source, target)
         try:
