@@ -1,13 +1,13 @@
 import sys
 
-sys.path.append('/maze_mapping')
-sys.path.append('/devices')
+sys.path.append('./maze_mapping')
+sys.path.append('./devices')
 
 from utils import enum
 from graph import Graph
 from maze import Cell, Maze, Status
 
-from drive import Drive
+from Drive import Drive
 
 # --- Maze Constants ---
 MAZE_SIDE_LENGTH = 12
@@ -78,7 +78,7 @@ class Navigation():
         
         new_cell = self.maze.get_cell(x, y)
         
-        if new_cell.has_node() and (new_cell not self.last_node_visited):
+        if (new_cell.has_node()) and (self.last_node_visited != new_cell):
             self.update_last_visited_node(new_cell)
     
     def calculate_robot_orientation(self, angle):
@@ -90,35 +90,35 @@ class Navigation():
         
         if self.robot_orientation == Orientation.RIGHT:
             if angle == 90:
-                self.robot_orientation == Orientation.DOWN
+                self.robot_orientation = Orientation.DOWN
             elif angle == 180:
-                self.robot_orientation == Orientation.LEFT
+                self.robot_orientation = Orientation.LEFT
             elif angle == 270:
-                self.robot_orientation == Orientation.UP
+                self.robot_orientation = Orientation.UP
                 
         elif self.robot_orientation == Orientation.DOWN:
             if angle == 90:
-                self.robot_orientation == Orientation.LEFT
+                self.robot_orientation = Orientation.LEFT
             elif angle == 180:
-                self.robot_orientation == Orientation.UP
+                self.robot_orientation = Orientation.UP
             elif angle == 270:
-                self.robot_orientation == Orientation.RIGHT
+                self.robot_orientation = Orientation.RIGHT
                 
         elif self.robot_orientation == Orientation.LEFT:
             if angle == 90:
-                self.robot_orientation == Orientation.UP
+                self.robot_orientation = Orientation.UP
             elif angle == 180:
-                self.robot_orientation == Orientation.RIGHT
+                self.robot_orientation = Orientation.RIGHT
             elif angle == 270:
-                self.robot_orientation == Orientation.DOWN
+                self.robot_orientation = Orientation.DOWN
                 
         elif self.robot_orientation == Orientation.UP:
             if angle == 90:
-                self.robot_orientation == Orientation.RIGHT
+                self.robot_orientation = Orientation.RIGHT
             elif angle == 180:
-                self.robot_orientation == Orientation.DOWN
+                self.robot_orientation = Orientation.DOWN
             elif angle == 270:
-                self.robot_orientation == Orientation.LEFT
+                self.robot_orientation = Orientation.LEFT
             
     def update_last_visited_node(self, cell):
         """
@@ -129,8 +129,11 @@ class Navigation():
         (l_drive, _) = self.drive.read_encoders()
         angle = self.drive.read_imu()
 
-        if self.last_node_visited not in graph or node not in graph[self.last_node_visited]:
-            self.graph.add_edge(self.last_node_visited, node, l_drive, angle)
+        last_node = self.last_node_visited.get_node()
+        curr_node = cell.get_node()
+
+        if last_node not in graph or curr_node not in graph[last_node]:
+            self.graph.add_edge(last_node, curr_node, l_drive, angle)
         self.last_node_visited = cell
         self.last_path.append(cell)
         self.drive.reset_encoders()
@@ -146,7 +149,7 @@ class Navigation():
         robot_x_mm = self.robot_x * CELL_SIDE_LENGTH
         robot_y_mm = self.robot_y * CELL_SIDE_LENGTH
         
-        mm_moved = ((encoder_mm - robot_x_mm) * int(abs(self.robot_orientation) == 1)) + (encoder_mm - robot_y_mm) * int(abs(self.robot_orientation) == 2))
+        mm_moved = ((encoder_mm - robot_x_mm) * int(abs(self.robot_orientation) == 1)) + ((encoder_mm - robot_y_mm) * int(abs(self.robot_orientation) == 2))
         
         cells_moved = abs(mm_moved) // CELL_SIDE_LENGTH
         
@@ -192,7 +195,7 @@ class Navigation():
         if cell.has_node():
             return False
         
-        (tof_l, tof_c, tof_r) = self.drive.read_tofs()
+        (tof_l, _, tof_r) = self.drive.read_tofs()
         if tof_l >= TOF_THRESHOLD or tof_r >= TOF_THRESHOLD:  # tof_c doesn't indicate nodes
             self.highest_node += 1
             cell.add_node(self.highest_node)
@@ -221,17 +224,15 @@ class Navigation():
         Decides whether to move forward to the next cell in front.
         Returns True if should move forward, False otherwise.
         """
-        (_, tof_c, _) = self.drive.read_tofs()
+        (tof_l, tof_c, tof_r) = self.drive.read_tofs()
         
-        x = self.robot_x
-        y = self.robot_y
+        new_x = self.robot_x
+        new_y = self.robot_y
         
         if abs(self.robot_orientation) == 1:  # Facing Left or Right (Update x)
             new_x += self.robot_orientation
-            new_y = y
         elif abs(self.robot_orientation) == 2:  # Facing Up or Down (Update y)
             new_y += (self.robot_orientation / abs(self.robot_orientation))
-            new_x = x
         
         # Check if we are in front of a wall
         if tof_c <= WALL_THRESHOLD:
