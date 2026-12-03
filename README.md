@@ -7,7 +7,7 @@ This project works with our custom-designed robot to complete the IEEE Micromous
 - Eddie Spencer
 
 # Instructions
-Upload all files to a Pi Pico 2W Board with [MicroPython 1.29.x](https://micropython.org/download/RPI_PICO2_W/) pre-installed. Replace any files and folders currently on the device. The code in `main.py` will run automatically.
+Upload all files (except `maze_mapping/tests`) to a Pi Pico 2W Board with [MicroPython 1.29.x](https://micropython.org/download/RPI_PICO2_W/) pre-installed. Replace any files and folders currently on the device. The code in `main.py` will run automatically.
 
 # Dependencies
 - 1x Pi Pico 2W Board with [MicroPython 1.29.x](https://micropython.org/download/RPI_PICO2_W/) installed.
