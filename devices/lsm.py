@@ -1,23 +1,33 @@
-import sys
+from machine import I2C
+import struct
 import time
 import math
 
-sys.path.append('../lib')
-
-from machine import I2C
-from icm20948 import ICM20948
 from Mx import TCA9548A
 
-class IMU():
+# Pimoroni LSM303D default I2C address is 0x1D (0x1E if address jumper/trace is cut)
+ADDR = 0x1D
+
+# Register addresses
+WHO_AM_I   = 0x0F  # Expected device ID: 0x49
+CTRL1      = 0x20  # Accelerometer data rate & axis enable
+CTRL2      = 0x21  # Accelerometer full-scale range
+CTRL5      = 0x24  # Magnetometer resolution & data rate
+CTRL6      = 0x25  # Magnetometer full-scale range
+CTRL7      = 0x26  # Magnetometer power mode
+OUT_X_L_M  = 0x08  # Magnetometer data start (6 bytes)
+OUT_X_L_A  = 0x28  # Accelerometer data start (6 bytes)
+
+class LSM303D():
     def __init__(self, mux: TCA9548A, channel, deadzone=2.0):
         """
-        Initialises the TOF on the given multiplexer channel.
+        Initialises the IMU on the given multiplexer channel.
         
         Optional parameter for a deadzone (defaults to 2.0).
         """
         self.mux = mux
         self.channel = channel
-        self.icm = None
+        self.i2c = None
         
         self.heading_offset = 0.0
         
@@ -28,23 +38,47 @@ class IMU():
         
         # --- Measured Parameters ---
         self.previous_heading = 0.0
-    
+        
     def _init_imu(self):
         """
         Helper function to handle i2c operations when initialising an IMU.
         """
         # Initialise the IMU
-        self.icm = ICM20948(self.mux.get_i2c())
+        self.i2c = self.mux.get_i2c()
         
-    def calibrate(self):
+        # Verify sensor connection
+        chip_id = self.i2c.readfrom_mem(ADDR, WHO_AM_I, 1)[0]
+        if chip_id != 0x49:
+            raise RuntimeError(f"Unexpected WHO_AM_I: 0x{chip_id:02X} (expected 0x49)")
+        
+        # Wake up & configure LSM303D
+        self.i2c.writeto_mem(ADDR, CTRL1, b'\x57')  # Accel: 50 Hz, X/Y/Z enabled
+        self.i2c.writeto_mem(ADDR, CTRL2, b'\x00')  # Accel scale: +/- 2g (0.061 mg/LSB)
+        self.i2c.writeto_mem(ADDR, CTRL5, b'\x64')  # Mag: high resolution, 6.25 Hz
+        self.i2c.writeto_mem(ADDR, CTRL6, b'\x20')  # Mag scale: +/- 4 gauss (0.160 mgauss/LSB)
+        self.i2c.writeto_mem(ADDR, CTRL7, b'\x00')  # Mag: continuous-conversion mode
+        
+    def read_accel(self):
         """
-        Calibrates the Gyroscope, Accelerometer, and Magnetometer.
+        Reads and returns the data from the Accelerometer.
         """
         self.mux.select_channel(self.channel)
+        raw = self.i2c.readfrom_mem(ADDR, OUT_X_L_A | 0x80, 6)
+        x, y, z = struct.unpack('<hhh', raw)
         
-        self.icm.gyro_cal()
-        self.icm.acc_cal()
-        self.icm.mag_cal()
+        # Convert to g (+/- 2g range -> 0.000061)
+        return (x * 0.000061, y * 0.000061, z * 0.000061)
+    
+    def read_mag(self):
+        """
+        Reads and returns the data from the Magnetometer.
+        """
+        self.mux.select_channel(self.channel)
+        raw = self.i2c.readfrom_mem(ADDR, OUT_X_L_M | 0x80, 6)
+        x, y, z = struct.unpack('<hhh', raw)
+    
+        # Convert to gauss (+/- 4 gauss range -> 0.000160 gauss)
+        return (x * 0.000160, y * 0.000160, z * 0.000160)
     
     def read_raw_sensor_data(self):
         """
@@ -52,13 +86,11 @@ class IMU():
         
         Returns ax, ay, az, mx, my, mz.
         """
-        self.mux.select_channel(self.channel)
+        ax, ay, az = self.read_accel()
+        mx, my, mz = self.read_mag()
         
-        ax, ay, az = self.icm.acc
-        mx, my, mz = self.icm.mag
-        
-        my = -my
-        mz = -mz
+        my = my
+        mz = mz
         
         return ax, ay, az, mx, my, mz
     
@@ -66,6 +98,7 @@ class IMU():
         """
         Reads the sensor and calculates a raw tilt-compensated heading (0 to 360).
         """
+        self.mux.select_channel(self.channel)
         ax, ay, az, mx, my, mz = self.read_raw_sensor_data()
         
         # Calculate Roll and Pitch from Accelerometer
@@ -76,7 +109,7 @@ class IMU():
         mx_comp = mx * math.cos(pitch) + mz * math.sin(pitch)
         my_comp = (mx * math.sin(roll) * math.sin(pitch) +
                    my * math.cos(roll) -
-                   mz * math.sim(roll) * math.cos(pitch))
+                   mz * math.sin(roll) * math.cos(pitch))
         
         # Calculate heading in degrees
         raw_heading = math.degrees(math.atan2(my_comp, mx_comp))
@@ -92,6 +125,8 @@ class IMU():
         """
         print("Initialising sensor... Keep it completely still.")
         
+        self.mux.select_channel(self.channel)
+        
         # Find a stable baseline
         total_samples = 20
         for _ in range(total_samples):
@@ -99,11 +134,13 @@ class IMU():
         
         self.heading_offset = heading
         print(f"Sensor Tared! Baseline offset stored: {self.heading_offset:.2f}°\n")
-        
+    
     def get_tared_heading(self):
         """
         Returns a tared and adjusted heading with all offsets applied.
         """
+        self.mux.select_channel(self.channel)
+        
         raw_heading = self.calculate_tilt_compensated_heading()
         
         relative_heading = raw_heading - self.heading_offset

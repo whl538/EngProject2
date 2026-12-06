@@ -76,12 +76,17 @@ def init_devices():
     drive = Drive(WHEEL_DIAMETER, motor_l, motor_r, imu, tof_l, tof_c, tof_r)
     
     drive.init_pid(KP, KI, KD)
+    drive.init_pid_turn(KP_TURN, KI_TURN, KD_TURN)
+    drive.init_pid_tof(KP_TOF, KI_TOF, KD_TOF)
+    
     drive.tare_encoders()
     
     return drive
 
 if __name__ == "__main__":
-    sleep_ms(2000)
+    
+    #sleep_ms(2000)
     drive = init_devices()
-    drive.init_pid(KP, KI, KD)
-    drive.pid_drive_to_target(drive.mm_to_ticks(200))
+    #drive.pid_drive_to_target(drive.mm_to_ticks(200))
+    while True:
+        print(drive)
