@@ -21,7 +21,7 @@ class EncoderMotor():
     
     def __init__(self, pwm_gate,
                  pwm_in1, pwm_in2,
-                 enc_pin1=None, enc_pin2=None,
+                 enc_pin2=None, enc_pin1=None,
                  pulse_frequency=50,
                  gear_ratio=20,
                  reverse=False):
@@ -34,8 +34,8 @@ class EncoderMotor():
           `pwm_in_2` (int): A/BIN2 pin on the motor driver.
           
         Optional Parameters:
-          `enc_pin1` (int): Pin A for encoder (Default=None).
-          `enc_pin2` (int): Pin B for encoder (Default=None).
+          `enc_pin1` (int): Pin B for encoder (Default=None).
+          `enc_pin2` (int): Pin A for encoder (Default=None).
           `pulse_frequency` (int): Frequency of the motor pulse, in Hz (Default=50).
           `gear_ratio` (int): The external gear ratio of the motor (Default=20).
           `reverse` (bool): Whether the direction of rotation is reversed (Default=False).
@@ -184,6 +184,7 @@ class PID():
         """
         # The loop runs in a constant time, so deltaT is defined.
         deltaT = .01
+        adj_target = None
         
         # Disable the interrupt to check encoder value
         state = disable_irq()
@@ -192,8 +193,13 @@ class PID():
         # Re-enable the interrupt
         enable_irq(state)
         
+        # Remap step and target to the same scale as the motor speed, otherwise error can start so small we don't move
+        scale_factor = 1000 / abs(target)
+        adj_target = target * scale_factor
+        adj_step = step * scale_factor
+            
         # Calculate control signal
-        speed = int(self.feedback(step, target, deltaT))
+        speed = int(self.feedback(adj_step, adj_target, deltaT))
         
         # Set speed
         self.motor.spin(speed)

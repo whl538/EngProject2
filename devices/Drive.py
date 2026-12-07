@@ -51,13 +51,13 @@ class Drive():
         self.pid_right = None
         
     # --- PID Methods ---    
-    def init_pid(self, kp, ki, kd):
+    def init_pid(self, kp, ki, kd, max_speed=800):
         """
         Initialises PID control (for straight encoder movements) with the given constants.
         """
         (self.kp, self.ki, self.kd) = (kp, ki, kd)
-        self.pid_left = PID(self.left_motor, kp, ki, kd)
-        self.pid_right = PID(self.right_motor, kp, ki, kd)
+        self.pid_left = PID(self.left_motor, kp, ki, kd, uMaxIn=max_speed)
+        self.pid_right = PID(self.right_motor, kp, ki, kd, uMaxIn=max_speed)
         
     def init_pid_turn(self, kp, ki, kd):
         """
