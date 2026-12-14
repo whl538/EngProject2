@@ -2,6 +2,10 @@ from machine import Pin, PWM, disable_irq, enable_irq
 
 from time import sleep_ms, ticks_us
 
+MAX_INPUT_SPEED = 1000
+MAX_DUTY = 65535
+MAX_DUTY_PCT = 0.75
+
 class MotorDriver():
     def __init__(self, standby_pin):
         """
@@ -14,10 +18,6 @@ class MotorDriver():
         self.standby.value(1)
 
 class EncoderMotor():
-    
-    # Instance variable for keeping track of motor position
-    pos = 0
-    
     
     def __init__(self, pwm_gate,
                  pwm_in1, pwm_in2,
@@ -44,6 +44,8 @@ class EncoderMotor():
         self.freq = pulse_frequency
         self.speed = 0
         self.reverse = reverse
+        
+        self.pos = 0
         
         # Setup motor outputs
         self.pwm_a = Pin(pwm_in1, Pin.OUT)
@@ -93,7 +95,8 @@ class EncoderMotor():
         """
         Function for open loop speed control. Spins the motor at the desired speed.
         """
-        pwm = self.convert(speed, 0, 1000, 0, 65535)
+        pwm = self.convert(speed, 0, MAX_INPUT_SPEED, 0, 65535)
+        pwm = min(pwm, int(MAX_DUTY * MAX_DUTY_PCT))
         self.speed = pwm
         self.pwm_gate.duty_u16(pwm)
         
@@ -153,7 +156,7 @@ class PID():
         self.eprev = eprev
         self.eintegral = eintegral
         
-    def feedback(self, value, target, dT):
+    def feedback(self, value, target, deltaT):
         """
         Calculates the feedback signal. Takes current value, target, and change in time.
         """
@@ -203,7 +206,6 @@ class PID():
         
         # Set speed
         self.motor.spin(speed)
-        print(step, target)  # Print for debugging
         
         # Keep delay constant for deltaT
         sleep_ms(10)
@@ -227,13 +229,12 @@ class PID():
         self.previous_pos = step
         
         # Converted to RPM
-        v = velocity/self.motor.get_counts_per_revolution()*60
+        v = velocity/self.motor.get_counts_per_rotation()*60
         
         # Calculate control signal
-        x = int(self.feedback(v, velocity, deltaT))
+        x = int(self.feedback(v, speed, deltaT))
         
         self.motor.spin(x)
-        print(v, speed)  # Print for debugging
         
         # Keep delay constant for deltaT
         sleep_ms(50)

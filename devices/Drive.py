@@ -1,7 +1,7 @@
 import math
 from time import sleep_ms
 
-from IMU import IMU
+from lsm import LSM303D
 from TOF import TOF
 from EncoderMotor import EncoderMotor, PID
 
@@ -10,7 +10,7 @@ SLEEP_BETWEEN_ACTIONS = 1000  # How long to sleep between actions, in ms. Start 
 class Drive():
     def __init__(self, wheel_diameter,
                  left_motor: EncoderMotor, right_motor: EncoderMotor,
-                 imu: IMU | None = None,
+                 imu: LSM303D | None = None,
                  tof_left: TOF | None = None, tof_centre: TOF | None = None, tof_right: TOF | None = None):
         """
         Initialises a Drive object.
@@ -40,8 +40,12 @@ class Drive():
         
         # Stored PID values (default to 0 until set up manually)
         (self.kp, self.ki, self.kd) = (1.0, 0.0, 0.0)
+        
         (self.kp_turn, self.ki_turn, self.kd_turn) = (1.0, 0.0, 0.0)
-        (self.kp_tof, self.ki_tof, self.kd_tof) = (1.0, 0.0, 0.0)
+        
+        self.kp_tof = 1.0
+        self.ki_tof = 0.0
+        self.kd_tof = 0.0
         
         # Store integral and prev_error for tof movement. Allows function to be non-blocking.
         self.integral_tof = 0
@@ -69,7 +73,9 @@ class Drive():
         """
         Initialises PID control (for turning) with the given constants.
         """
-        (self.kp_tof, self.ki_tof, self.kd_tof) = (kp, ki, kd)
+        self.kp_tof = kp
+        self.ki_tof = ki
+        self.kd_tof = kd
     
     def disable_pid(self):
         """
@@ -167,20 +173,23 @@ class Drive():
         """
         Stops the robot.
         """
-        self.drive(0, 0)
+        self.left_motor.spin(0)
+        self.right_motor.spin(0)
     
     # --- Movement (Closed-Loop Position Control) ---
-    def pid_drive_to_target(self, target):
+    def pid_drive_to_target(self, target, threshold):
         """
         Drives in a straight line to a target point. Takes the target in encoder ticks.
         """
-        while (self.left_motor.get_speed() != 0) or (self.right_motor.get_speed() != 0):
+        l_encoder, _ = self.read_encoders()
+        while (abs(math.floor(target) - l_encoder) > threshold):
+            l_encoder, _ = self.read_encoders()
             self.pid_left.set_target(target)
             self.pid_right.set_target(target)
             
         sleep_ms(SLEEP_BETWEEN_ACTIONS)
     
-    def pid_turn_left(self, target, break_threshold):
+    def pid_turn_left(self, target, max_speed, break_threshold):
         """
         Turns left to a target angle using PID control. Takes the target in deg.
         Also takes a break threshold (in encoder counts) to prevent infinite loops due to calibration errors.
@@ -191,6 +200,8 @@ class Drive():
         
         target = 360 - target  # Accounting for wraparound in IMU measurement
         
+        scale_factor = 1000/target
+        
         while (imu_value > target + break_threshold) or (imu_value < target - break_threshold) or (self.left_motor.get_speed() != 0) or (self.right_motor.get_speed() != 0):
             error = target - imu_value
             derivative = error - prev_error
@@ -201,11 +212,15 @@ class Drive():
                 integral += error
             
             speed = error * self.kp_turn + integral * self.ki_turn + derivative * self.kd_turn
-            self.turn(-speed)
+            adj_speed = speed * scale_factor
+            out_speed = int(min(adj_speed, max_speed))
+            
+            self.left_motor.spin(-out_speed)
+            self.right_motor.spin(out_speed)
             
         sleep_ms(SLEEP_BETWEEN_ACTIONS)
     
-    def pid_turn_right(self, target, break_threshold):
+    def pid_turn_right(self, target, max_speed, break_threshold):
         """
         Turns right to a target angle using PID control. Takes the target in deg.
         Also takes a break threshold (in encoder counts) to prevent infinite loops due to calibration errors.
@@ -213,6 +228,9 @@ class Drive():
         integral = 0
         prev_error = target
         imu_value = self.imu.get_tared_heading()
+        
+        scale_factor = 1000/target
+        
         while (imu_value > target + break_threshold) or (imu_value < target - break_threshold) or (self.left_motor.get_speed() != 0) or (self.right_motor.get_speed() != 0):
             error = target - imu_value
             derivative = error - prev_error
@@ -223,20 +241,24 @@ class Drive():
                 integral += error
             
             speed = error * self.kp_turn + integral * self.ki_turn + derivative * self.kd_turn
-            self.turn(speed)
+            adj_speed = speed * scale_factor
+            out_speed = int(min(adj_speed, max_speed))
+            
+            self.left_motor.spin(out_speed)
+            self.right_motor.spin(-out_speed)
             
         sleep_ms(SLEEP_BETWEEN_ACTIONS)
     
-    def pid_turn(self, target, break_threshold):
+    def pid_turn(self, target, max_speed, break_threshold):
         """
         Turns to a target angle using PID control. Takes the target in deg.
         Automatically decides which way is best to turn based on distance to the target angle.
         Also takes a break threshold (in encoder counts) to prevent infinite loops due to calibration errors.
         """
         if self.turn_left(target):
-            self.pid_turn_left(target, break_threshold)
+            self.pid_turn_left(target, max_speed, break_threshold)
         else:
-            self.pid_turn_right(target, break_threshold)
+            self.pid_turn_right(target, max_speed, break_threshold)
             
     def pid_tof(self, max_speed, threshold):
         """
@@ -246,8 +268,10 @@ class Drive():
         """
         if self.prev_error_tof == 0:
             self.prev_error_tof = self.tof_centre.get_reading()
+            
+        error = self.tof_centre.get_reading() - threshold
         
-        while self.tof_centre.get_reading() > threshold:
+        if self.tof_centre.get_reading() > threshold:
             error = self.tof_centre.get_reading() - threshold
             derivative = error - self.prev_error_tof
             self.prev_error_tof = error
@@ -256,14 +280,18 @@ class Drive():
                 self.integral_tof = 0
             else:
                 self.integral_tof += error
+                
+            scale_factor = 1000/300
             
             pid_speed = error * self.kp_tof + self.integral_tof * self.ki_tof + derivative * self.kd_tof
-            pid_adjusted_speed = self.left_motor.convert(pid_speed, 0, 200, 0, 1000)  # Convert pid speed to same scale as max speed
-            output_speed = min(pid_adjusted_speed, max_speed)
+            pid_adjusted_speed = pid_speed * scale_factor  # Convert pid speed to same scale as max speed
+            output_speed = int(min(pid_adjusted_speed, max_speed))
             
-            self.straight(output_speed)
+            if output_speed < 50:
+                break
             
-        self.stop()
+            self.left_motor.spin(output_speed)
+            self.right_motor.spin(output_speed)
     
     def __str__(self):
         """

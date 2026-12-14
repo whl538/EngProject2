@@ -1,6 +1,6 @@
 from machine import I2C
 import struct
-import time
+from time import sleep_ms
 import math
 
 from Mx import TCA9548A
@@ -112,12 +112,12 @@ class LSM303D():
         ax, ay, az = self.read_accel()
         mx, my, mz = self.read_mag()
         
-        mx = (raw_mx - self.offset_x) * self.scale_x
-        my = (raw_my - self.offset_y) * self.scale_y
-        mz = raw_mz - self.offset_z
+        mx = (mx - self.offset_x) * self.scale_x
+        my = (my - self.offset_y) * self.scale_y
+        mz = mz - self.offset_z
         
-        my = my
-        mz = mz
+        my = -my
+        mz = -mz
         
         # Exponential Moving-Average Low Pass Filter
         if self.filtered_mx is None:
@@ -192,7 +192,7 @@ class LSM303D():
         for _ in range(total_samples):
             raw = self.calculate_tilt_compensated_heading()
             stable_raw = self.get_smoothed_heading(raw)
-            time.sleep(0.1)
+            sleep_ms(100)
 
         self.heading_offset = stable_raw
         print(f"Sensor Tared! Baseline offset stored: {self.heading_offset:.2f}°\n")
@@ -211,7 +211,7 @@ class LSM303D():
         print("Beginning calibration. Slowly turn robot in 360 degree circle then press button...")
 
         while True:
-            if stop_button.value():
+            if not stop_button.value():
                 print(f"X_MAX = {x_max:.2f}\nX_MIN = {x_min:.2f}\nY_MAX = {y_max:.2f}\nY_MIN = {y_min:.2f}\n")
                 print("")
                 offset_x = (x_max + x_min) / 2
@@ -232,15 +232,16 @@ class LSM303D():
                 self.offset_y = offset_y
                 self.scale_x = avg/dX
                 self.scale_y = avg/dY
+                sleep_ms(500)
                 break
 
             try:
-                mx, my, mz = self.icm.magnetic
+                mx, my, mz = self.read_mag()
                 x_max = max(x_max, mx)
                 x_min = min(x_min, mx)
                 y_max = max(y_max, my)
                 y_min = min(y_min, my)
-                time.sleep(0.02)
+                sleep_ms(20)
             except Exception as e:
                 print(e)
     
